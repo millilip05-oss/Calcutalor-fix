@@ -1,0 +1,57 @@
+name: Build APK
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Подготовить проект
+        run: |
+          set -e
+          ZIP=$(ls ./*.zip 2>/dev/null | head -1 || true)
+          if [ -n "$ZIP" ]; then
+            echo "Распаковываю: $ZIP"
+            mkdir -p "$RUNNER_TEMP/proj"
+            unzip -q "$ZIP" -d "$RUNNER_TEMP/proj"
+            SRC="$RUNNER_TEMP/proj"
+          else
+            SRC="$GITHUB_WORKSPACE"
+          fi
+          SETTINGS=$(find "$SRC" -maxdepth 3 -name 'settings.gradle*' | head -1)
+          if [ -z "$SETTINGS" ]; then echo "settings.gradle не найден"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Собрать APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Сохранить APK
+        run: |
+          cp "$PROJECT_DIR"/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Kalkulyator.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kalkulyator-apk
+          path: ${{ runner.temp }}/Kalkulyator.apk
+
+      - name: Опубликовать релиз с APK
+        env:
+          GH_TOKEN: ${{ 
